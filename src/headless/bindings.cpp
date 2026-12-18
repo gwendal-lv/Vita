@@ -268,6 +268,12 @@ public:
 
 NB_MODULE(vita, m) {
 
+    m.def("set_random_sources_enabled", [](bool enabled) { vital::utils::RandomGenerator::enabled_ = enabled; },
+          nb::arg("enabled"),
+          "Diagnostic (process-wide, default True): with False, every random draw returns the middle of its "
+          "range: oscillator and unison random phases 0, random LFOs flat, note random and sample start fixed. "
+          "It changes the sound (an unrealistic 'no randomness' version of a preset); never use it for datasets.");
+    m.def("get_random_sources_enabled", []() { return vital::utils::RandomGenerator::enabled_; });
     m.def("get_random_seed_counter", []() { return vital::utils::RandomGenerator::next_seed_; },
           "Returns the current value of the process-wide counter used to seed Vital's random "
           "generators (for tests and debugging). Each new Synth resets it to its random_seed.");

@@ -4,6 +4,8 @@ from .vita import (
     get_modulation_sources,
     get_modulation_destinations,
     get_random_seed_counter,
+    set_random_sources_enabled,
+    get_random_sources_enabled,
 )
 from .version import __version__
 
@@ -13,4 +15,6 @@ __ALL__ = [
     "get_modulation_sources",
     "get_modulation_destinations",
     "get_random_seed_counter",
+    "set_random_sources_enabled",
+    "get_random_sources_enabled",
 ]

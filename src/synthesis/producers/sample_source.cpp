@@ -299,7 +299,7 @@ namespace vital {
     utils::RandomGenerator random_generator(-0.9f, 0.9f);
 
     for (int i = 0; i < kDefaultSampleLength; ++i)
-      buffer[i] = random_generator.next();
+      buffer[i] = random_generator.nextIgnoringSwitch();  // The default sample is white noise, switch or not
 
     loadSample(buffer, kDefaultSampleLength, kDefaultSampleRate);
   }

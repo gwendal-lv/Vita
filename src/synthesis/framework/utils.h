@@ -47,6 +47,9 @@ namespace vital {
     class RandomGenerator {
       public:
         static int next_seed_;
+        // Diagnostic switch (process-wide, default true): when false, every draw returns the middle of its range
+        // (random phases 0, random LFOs and triggers frozen), to hear how much of a preset is random.
+        static bool enabled_;
           
         RandomGenerator(mono_float min, mono_float max) : engine_(next_seed_++), distribution_(min, max) { }
         // Explicit seed: doesn't take (nor advance) a value from the process-wide next_seed_ counter.
@@ -55,6 +58,13 @@ namespace vital {
             engine_(next_seed_++), distribution_(other.distribution_.min(), other.distribution_.max()) { }
 
         force_inline mono_float next() {
+          if (!enabled_)
+            return 0.5f * (distribution_.min() + distribution_.max());
+          return distribution_(engine_);
+        }
+
+        // Ignores the diagnostic switch: for content that is noise by design (the default noise sample)
+        force_inline mono_float nextIgnoringSwitch() {
           return distribution_(engine_);
         }
 

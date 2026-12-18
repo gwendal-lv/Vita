@@ -114,6 +114,10 @@ for preset, notes in jobs:
 
 `reset()` rebuilds the synth in place (same Python object), so a render after `reset(seed)` is bit-identical to the first render of a new `vita.Synth(random_seed=seed)`, whatever was rendered before on this synth or on other synths of the process (tested in `tests/test_random_seed.py`). It costs about the construction of a synth (~0.15 s). `reset()` without argument keeps the synth's `random_seed`. Renders that don't call it are unchanged (bit-identical to 0.0.52).
 
+#### Diagnostic: no random sources (0.0.54)
+
+`vita.set_random_sources_enabled(False)` (process-wide, default `True`) makes every random draw return the middle of its range: oscillator and unison random phases 0, random LFOs flat, note random and sample start position fixed. It tells how much of a preset's sound comes from its random sources. It changes the sound, so never use it for datasets. The default sample (white noise) is still noise. `vita.get_random_sources_enabled()` returns the state.
+
 #### Random and free-running sources of a preset
 
 `vita.randomness.randomness_report(preset)` (or `python -m vita.randomness preset.vital`) lists, from the preset's JSON, the sources that draw random values (oscillator / sample random phases, note random, random LFOs), the modulators that run freely (phase from the render time, not restarted at the notes: LFOs in "sync" mode, free random LFOs, chorus / flanger / phaser LFOs, reverb modulation) and those restarted at each note. Only modulation sources used by a modulation slot (non-zero amount, not bypassed) are reported.

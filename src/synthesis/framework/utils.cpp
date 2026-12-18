@@ -24,6 +24,7 @@ namespace vital {
 
   namespace utils {
     int RandomGenerator::next_seed_ = 0;
+    bool RandomGenerator::enabled_ = true;
 
     mono_float encodeOrderToFloat(int* order, int size) {
       // Max array size you can encode in 32 bits.

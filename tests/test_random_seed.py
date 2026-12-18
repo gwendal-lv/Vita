@@ -287,3 +287,21 @@ def test_randomness_report_matches_renders():
     synth.get_controls()["random_1_sync_type"].set(1.0)  # not restarted at the notes
     report = randomness_report(synth.to_json())
     assert "random_1" in [d["source"] for d in report["free_running"]]
+
+
+def test_random_sources_switch():
+    # Diagnostic switch: without random sources, the seed no longer matters; deterministic patches don't change
+    assert vita.get_random_sources_enabled()
+    det_ref = _render(_new_synth(), _deterministic, seed=0)
+    on = {name: _render(_new_synth(), p, seed=0) for name, p in _RANDOM_PATCHES.items()}
+    vita.set_random_sources_enabled(False)
+    try:
+        for name, patch in _RANDOM_PATCHES.items():
+            a, b = _render(_new_synth(), patch, seed=0), _render(_new_synth(), patch, seed=1)
+            # The default sample is white noise generated with the synth's seed: content, not a random source
+            assert np.array_equal(a, b) or name == "noise_sample", name
+            assert not np.array_equal(a, on[name]), name
+        assert np.array_equal(_render(_new_synth(), _deterministic, seed=3), det_ref)
+    finally:
+        vita.set_random_sources_enabled(True)
+    assert np.array_equal(_render(_new_synth(), _RANDOM_PATCHES["note_random"], seed=0), on["note_random"])
