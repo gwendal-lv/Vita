@@ -7,6 +7,7 @@
 #include <nanobind/stl/list.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/tuple.h>
+#include <nanobind/stl/optional.h>
 
 #include "compressor.h"
 #include "processor_router.h"
@@ -558,6 +559,22 @@ NB_MODULE(vita, m) {
              "random_seed render the same audio, whatever was created before in the process.")
         .def_prop_ro("random_seed", [](const HeadlessSynth &synth) { return synth.getRandomSeed(); },
                      "The random_seed this synth was created with.")
+        .def("reset", [](HeadlessSynth &synth, std::optional<int> random_seed) {
+               // Rebuilt in place, as __setstate__ does: the Python object stays the same, its state is
+               // that of a newly constructed synth (init preset), with the same sample rate
+               int seed = random_seed.has_value() ? random_seed.value() : synth.getRandomSeed();
+               int sample_rate = synth.getSampleRate();
+               synth.~HeadlessSynth();
+               new (&synth) HeadlessSynth(seed);
+               synth.setSampleRate(sample_rate);
+             }, nb::arg("random_seed") = nb::none(),
+             "Opt-in reproducible renders: rebuilds this synth in place as a new Synth(random_seed) "
+             "(default: its current random_seed), keeping the sample rate. Everything left by earlier "
+             "renders (random draws, voice order, effect tails, LFO and oscillator states) is discarded; "
+             "the init preset is loaded, so load the preset (and set the tempo) after it.\n"
+             "Call reset() before loading the preset of each render: a render then only depends on the "
+             "seed, the preset, the notes, the tempo and the sample rate, whatever was rendered before. "
+             "Never called by default. Costs about the construction of a synth (~0.15 s).")
 
         .def("__getstate__", [](HeadlessSynth &synth) {
                return std::make_tuple(synth.pyToJson(), synth.getRandomSeed());

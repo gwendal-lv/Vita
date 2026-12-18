@@ -98,6 +98,27 @@ Limitations: the seeds come from a process-wide counter, reset when a synth is c
 
 **Behavior change in 0.0.52:** before, the seeds depended on how many synths had been created earlier in the process, so the 1st, 2nd, 3rd... `vita.Synth()` of a process rendered presets with random sources differently. Renders of such presets therefore differ from earlier versions, except that `random_seed=1` gives the same audio as the first `vita.Synth()` of a process in 0.0.51 (observed on the presets we tested). Deterministic presets render exactly as before.
 
+#### Reproducible renders on a reused synth: `reset()` (0.0.53, opt-in)
+
+A synth that renders several times (e.g. one synth per worker of a server) does not render a preset the same way twice: random draws continue from one render to the next, voices are taken in another order, and effects (reverb modulation, tails) and oscillators keep some state. To make each render depend only on the seed, the preset, the notes, the tempo and the sample rate, call `reset()` before loading the preset of each render:
+
+```python
+synth = vita.Synth()
+synth.set_sample_rate(48000)
+for preset, notes in jobs:
+    synth.reset(random_seed=0)   # rebuilt in place as a new Synth(random_seed=0), same sample rate
+    synth.load_preset(preset)    # reset() loads the init preset: load the preset (and set the tempo) after it
+    synth.set_bpm(120.0)
+    audio = synth.render_notes(*notes)
+```
+
+`reset()` rebuilds the synth in place (same Python object), so a render after `reset(seed)` is bit-identical to the first render of a new `vita.Synth(random_seed=seed)`, whatever was rendered before on this synth or on other synths of the process (tested in `tests/test_random_seed.py`). It costs about the construction of a synth (~0.15 s). `reset()` without argument keeps the synth's `random_seed`. Renders that don't call it are unchanged (bit-identical to 0.0.52).
+
+#### Random and free-running sources of a preset
+
+`vita.randomness.randomness_report(preset)` (or `python -m vita.randomness preset.vital`) lists, from the preset's JSON, the sources that draw random values (oscillator / sample random phases, note random, random LFOs), the modulators that run freely (phase from the render time, not restarted at the notes: LFOs in "sync" mode, free random LFOs, chorus / flanger / phaser LFOs, reverb modulation) and those restarted at each note. Only modulation sources used by a modulation slot (non-zero amount, not bypassed) are reported.
+
+
 Documentation is not yet automated. Please browse [bindings.cpp](https://github.com/DBraun/Vita/blob/main/src/headless/bindings.cpp) to get a sense of how the code works.
 
 ### Issues
