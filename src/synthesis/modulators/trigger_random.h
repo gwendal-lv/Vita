@@ -25,6 +25,7 @@ namespace vital {
     public:
       enum {
         kReset,
+        kNoteCount,
         kNumInputs
       };
 

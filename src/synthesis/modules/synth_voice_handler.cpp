@@ -183,7 +183,8 @@ namespace vital {
     }
 
     random_ = new TriggerRandom();
-    random_->plug(retrigger());
+    random_->plug(retrigger(), TriggerRandom::kReset);
+    random_->plug(note_count(), TriggerRandom::kNoteCount);
     addProcessor(random_);
 
     for (int i = 0; i < kNumRandomLfos; ++i) {

@@ -59,6 +59,10 @@ namespace vital {
     SynthModule::init();
   }
 
+  void ReverbModule::restartFreeModulation() {
+    reverb_->restartFreeModulation();
+  }
+
   void ReverbModule::hardReset() {
     reverb_->hardReset();
   }

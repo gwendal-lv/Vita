@@ -16,6 +16,8 @@
 
 #include "random_lfo.h"
 
+#include "fixed_phases.h"
+
 #include "synth_lfo.h"
 #include "utils.h"
 #include "futils.h"
@@ -34,7 +36,7 @@ namespace {
 }
 
 namespace vital {
-  RandomLfo::RandomLfo() : Processor(kNumInputs, 1), random_generator_(-1.0f, 1.0f) {
+  RandomLfo::RandomLfo() : Processor(kNumInputs, 1), random_generator_(-1.0f, 1.0f), fixed_index_(0) {
     last_sync_ = std::make_shared<double>();
     sync_seconds_ = std::make_shared<double>();
     shared_state_ = std::make_shared<RandomState>();
@@ -51,7 +53,17 @@ namespace vital {
     state->offset = utils::maskLoad(state->offset, -start_offset, reset_mask);
     poly_float from_random = 0.0f;
     poly_float to_random = 0.0f;
-    if (mono) {
+    if (random_generator_.fixed()) {
+      int next_cycle[poly_float::kSize];
+      for (int i = 0; i < poly_float::kSize; ++i) {
+        if (reset_mask[i])
+          state->cycle[i] = 0;
+        next_cycle[i] = state->cycle[i] + 1;
+      }
+      from_random = fixedValues(state->cycle, mono);
+      to_random = fixedValues(next_cycle, mono);
+    }
+    else if (mono) {
       from_random = random_generator_.polyVoiceNext();
       to_random = random_generator_.polyVoiceNext();
     }
@@ -91,7 +103,16 @@ namespace vital {
     if (new_random_mask.anyMask()) {
       state->last_random_value = utils::maskLoad(state->last_random_value, state->next_random_value, new_random_mask);
       poly_float next_random = 0.0f; 
-      if (mono)
+      if (random_generator_.fixed()) {
+        int next_cycle[poly_float::kSize];
+        for (int i = 0; i < poly_float::kSize; ++i) {
+          if (new_random_mask[i])
+            state->cycle[i]++;
+          next_cycle[i] = state->cycle[i] + 1;
+        }
+        next_random = fixedValues(next_cycle, mono);
+      }
+      else if (mono)
         next_random = random_generator_.polyVoiceNext();
       else
         next_random = random_generator_.polyNext();
@@ -131,6 +152,10 @@ namespace vital {
     int random_type_int = std::round(utils::clamp(input(kStyle)->at(0)[0], 0.0f, kNumStyles - 1.0f));
     RandomType random_type = static_cast<RandomType>(random_type_int);
 
+    if (random_generator_.fixed() && state == shared_state_.get() && random_type != kLorenzAttractor) {
+      processFixedSync(random_type, num_samples);
+      return;
+    }
     if (random_type == kLorenzAttractor) {
       processLorenzAttractor(state, num_samples);
       return;
@@ -203,7 +228,20 @@ namespace vital {
 
     poly_mask reset_mask = getResetMask(kReset);
     if (reset_mask.anyMask() && input(kSync)->at(0)[0] == 0.0f) {
-      if (mono) {
+      if (random_generator_.fixed()) {
+        // Sequences of 3 values that the other styles don't use
+        poly_float draws[3];
+        for (int n = 0; n < 3; ++n) {
+          int cycles[poly_float::kSize];
+          for (int i = 0; i < poly_float::kSize; ++i)
+            cycles[i] = 32768 + n;
+          draws[n] = fixedValues(cycles, mono);
+        }
+        state1 = utils::maskLoad(state1, draws[0] + kLorenzInitial1, reset_mask);
+        state2 = utils::maskLoad(state2, draws[1] + kLorenzInitial2, reset_mask);
+        state3 = utils::maskLoad(state3, draws[2] + kLorenzInitial3, reset_mask);
+      }
+      else if (mono) {
         poly_float value1 = random_generator_.polyVoiceNext() + kLorenzInitial1;
         poly_float value2 = random_generator_.polyVoiceNext() + kLorenzInitial2;
         poly_float value3 = random_generator_.polyVoiceNext() + kLorenzInitial3;
@@ -252,6 +290,60 @@ namespace vital {
     state->state3 = state3;
 
     output()->trigger_value = state->state1 * kLorenzScale + 0.5f;
+  }
+
+  poly_float RandomLfo::fixedValues(const int* cycles, bool mono) const {
+    poly_float values;
+    for (int i = 0; i < poly_float::kSize; ++i)
+      values.set(i, fixed_phases::randomLfoValue(fixed_index_, mono ? 0 : i % 2, cycles[i]));
+    return values;
+  }
+
+  // Fixed phase mode, sync to the time: the value is a function of the time only, without state
+  poly_float RandomLfo::fixedSyncValue(double seconds, RandomType random_type) {
+    bool mono = input(kStereo)->at(0)[0] == 0.0f;
+    poly_float frequency = input(kFrequency)->at(0);
+    poly_float offset;
+    int cycles[poly_float::kSize];
+    int next_cycles[poly_float::kSize];
+    for (int i = 0; i < poly_float::kSize; ++i) {
+      double position = static_cast<double>(frequency[i]) * seconds;
+      double cycle = std::floor(position);
+      cycles[i] = static_cast<int>(cycle);
+      next_cycles[i] = cycles[i] + 1;
+      offset.set(i, position - cycle);
+    }
+
+    poly_float from = fixedValues(cycles, mono);
+    poly_float result = from;
+    if (random_type == kPerlin)
+      result = utils::perlinInterpolate(from, fixedValues(next_cycles, mono), offset);
+    else if (random_type == kSinInterpolate)
+      result = futils::sinInterpolate(from, fixedValues(next_cycles, mono), offset);
+    return result * 0.5f + 0.5f;
+  }
+
+  void RandomLfo::processFixedSync(RandomType random_type, int num_samples) {
+    poly_float result = fixedSyncValue(*sync_seconds_, random_type);
+    output()->trigger_value = result;
+    poly_float* dest = output()->buffer;
+
+    if (isControlRate())
+      dest[0] = result;
+    else if (random_type == kSampleAndHold) {
+      double sample_time = 1.0 / getSampleRate();
+      for (int i = 0; i < num_samples; ++i)
+        dest[i] = fixedSyncValue(*sync_seconds_ + (i + 1 - num_samples) * sample_time, random_type);
+    }
+    else {
+      double block_time = num_samples / static_cast<double>(getSampleRate());
+      poly_float current_value = fixedSyncValue(*sync_seconds_ - block_time, random_type);
+      poly_float delta_value = (result - current_value) * (1.0f / num_samples);
+      for (int i = 0; i < num_samples; ++i) {
+        current_value += delta_value;
+        dest[i] = current_value;
+      }
+    }
   }
 
   void RandomLfo::correctToTime(double seconds) {

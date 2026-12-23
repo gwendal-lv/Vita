@@ -305,3 +305,120 @@ def test_random_sources_switch():
     finally:
         vita.set_random_sources_enabled(True)
     assert np.array_equal(_render(_new_synth(), _RANDOM_PATCHES["note_random"], seed=0), on["note_random"])
+
+
+# ---------- Fixed phase mode (opt-in) ----------
+
+def _fixed_synth(seed=0, fixed=True, **controls):
+    synth = vita.Synth(random_seed=seed, fixed_phases=fixed)
+    synth.set_sample_rate(48000)
+    synth.set_bpm(120.0)
+    c = synth.get_controls()
+    c["osc_1_on"].set(1.0)
+    for name, value in controls.items():
+        c[name].set(value)
+    return synth
+
+
+def _notes(synth, pitches, starts, duration=0.4, total=2.0):
+    n = len(pitches)
+    return synth.render_notes(np.array(pitches, np.int32), np.full(n, 0.8, np.float32),
+                              np.array(starts, np.float32), np.full(n, duration, np.float32), total)
+
+
+_UNISON = dict(osc_1_unison_voices=7, osc_1_random_phase=1.0)
+
+
+def test_fixed_phases_is_opt_in_and_kept():
+    assert vita.Synth().fixed_phases is False
+    synth = _fixed_synth(3)
+    assert synth.fixed_phases is True
+    synth.reset()
+    assert synth.fixed_phases is True and synth.random_seed == 3
+    copy = pickle.loads(pickle.dumps(synth))
+    assert copy.fixed_phases is True and copy.random_seed == 3
+    synth.reset(fixed_phases=False)
+    assert synth.fixed_phases is False
+    # A fixed synth must not change the synths built after it
+    a = _notes(_fixed_synth(0, False, **_UNISON), [48], [0.0])
+    _fixed_synth(0, True, **_UNISON)
+    np.testing.assert_array_equal(a, _notes(_fixed_synth(0, False, **_UNISON), [48], [0.0]))
+
+
+def test_fixed_phases_do_not_depend_on_the_seed():
+    fixed = [_notes(_fixed_synth(seed, True, **_UNISON), [48], [0.0]) for seed in (0, 1234)]
+    random = [_notes(_fixed_synth(seed, False, **_UNISON), [48], [0.0]) for seed in (0, 1234)]
+    np.testing.assert_array_equal(*fixed)
+    assert np.abs(random[0] - random[1]).max() > 1e-2
+
+
+def test_fixed_oscillator_start_phases():
+    """The start phase of each oscillator follows the table (no unison: pair 0, right value)."""
+    table = vita.get_fixed_phases()["osc_phases"]
+    for osc in (1, 2, 3):
+        rendered = []
+        for random_phase, phase in ((1.0, 0.5), (0.0, 0.5 + table[osc - 1][0][1])):
+            synth = _fixed_synth(0, True, osc_1_on=0.0)
+            c = synth.get_controls()
+            c[f"osc_{osc}_on"].set(1.0)
+            c[f"osc_{osc}_random_phase"].set(random_phase)
+            c[f"osc_{osc}_phase"].set(phase % 1.0)
+            rendered.append(_notes(synth, [48], [0.5]))
+        assert np.abs(rendered[0]).max() > 1e-2
+        assert np.abs(rendered[0] - rendered[1]).max() < 1e-3 * np.abs(rendered[0]).max()
+
+
+def _with_modulation(source, fixed=True, **controls):
+    """Modulation source on the level of a constant-amplitude oscillator."""
+    synth = _fixed_synth(0, fixed, **{"env_1_sustain": 1.0, "osc_1_level": 0.0, **controls})
+    assert synth.connect_modulation(source, "osc_1_level")
+    c = synth.get_controls()
+    c["modulation_1_amount"].set(1.0)
+    c["modulation_1_bipolar"].set(0.0)
+    return synth
+
+
+def test_fixed_note_random_follows_the_notes():
+    starts = [0.25 * i for i in range(6)]
+    audio = _notes(_with_modulation("random"), [60] * 6, starts, 0.2)
+    level = [np.sqrt(np.mean(audio[:, int((s + .1) * 48000):int((s + .18) * 48000)] ** 2)) for s in starts]
+    values = np.array(vita.get_fixed_phases()["note_random"][:6])
+    np.testing.assert_allclose(values, np.mod(0.5 + 0.6180339887 * np.arange(6), 1), atol=1e-5)
+    # The oscillator level is the square of the parameter
+    np.testing.assert_allclose(np.sqrt(np.array(level) / max(level)), values / values.max(), atol=2e-3)
+
+
+def test_fixed_random_lfo_same_at_each_note():
+    # Free LFOs in the 3 styles without chaos, on successive notes that use both voices of a pair
+    for style in (0.0, 1.0, 2.0):
+        c = dict(random_1_style=style, random_1_sync=0.0, random_1_frequency=3.0)
+        audio = _notes(_with_modulation("random_1", osc_1_random_phase=0.0, **c), [60, 60, 60], [0.0, 0.64, 1.28], 0.5)
+        n = int(0.4 * 48000)
+        a, b, d = (audio[:, int(s * 48000):int(s * 48000) + n] for s in (0.0, 0.64, 1.28))
+        assert np.abs(a).max() > 1e-2
+        assert np.abs(a - b).max() < 1e-3 * np.abs(a).max()
+        assert np.abs(a - d).max() < 1e-3 * np.abs(a).max()
+
+
+def test_fixed_synced_random_lfo_depends_on_time_only():
+    """In sync mode, the notes played before must not change the sequence."""
+    for style in (0.0, 1.0, 2.0):
+        c = dict(random_1_style=style, random_1_sync=0.0, random_1_frequency=3.0, random_1_sync_type=1.0,
+                 osc_1_random_phase=0.0)
+        alone = _notes(_with_modulation("random_1", **c), [60], [1.28], 0.5)
+        after = _notes(_with_modulation("random_1", **c), [48, 60], [0.0, 1.28], 0.5)
+        a, b = alone[:, int(1.28 * 48000):], after[:, int(1.28 * 48000):]
+        assert np.abs(a).max() > 1e-2
+        assert np.abs(a - b).max() < 1e-3 * np.abs(a).max()
+
+
+def test_fixed_reused_synth_and_reset():
+    synth = _fixed_synth(0, True, **_UNISON)
+    first = _notes(synth, [48, 60], [0.0, 0.3])
+    synth.reset()
+    c = synth.get_controls()
+    c["osc_1_on"].set(1.0)
+    for name, value in _UNISON.items():
+        c[name].set(value)
+    synth.set_bpm(120.0)
+    np.testing.assert_array_equal(first, _notes(synth, [48, 60], [0.0, 0.3]))

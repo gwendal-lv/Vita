@@ -203,6 +203,12 @@ class SynthBase : public MidiManager::Listener {
     int memory_index_;
     bool expired_;
 
+    // Fixed phase mode (HeadlessSynth): the pre-roll lasts at least 1 s, so that the smoothed parameters of a new synth
+    // have reached their values, and the free phases of the effects restart at time 0
+    int preRollSamples(int default_samples, int buffer_size);
+    void finishPreRoll();
+    bool fixed_phase_renders_ = false;
+
     std::map<std::string, String> save_info_;
     vital::control_map controls_;
     vital::CircularQueue<vital::ModulationConnection*> mod_connections_;
@@ -217,14 +223,18 @@ class SynthBase : public MidiManager::Listener {
 // HeadlessSynth so that it runs before any processor (and its RandomGenerator) is built.
 class RandomSeedResetter {
   public:
-    explicit RandomSeedResetter(int random_seed) : random_seed_(random_seed) {
+    explicit RandomSeedResetter(int random_seed, bool fixed_phases) :
+        random_seed_(random_seed), fixed_phases_(fixed_phases) {
       vital::utils::RandomGenerator::next_seed_ = random_seed;
+      vital::utils::RandomGenerator::next_fixed_ = fixed_phases;
     }
 
     int getRandomSeed() const { return random_seed_; }
+    bool getFixedPhases() const { return fixed_phases_; }
 
   private:
     int random_seed_;
+    bool fixed_phases_;
 };
 
 // The random streams of a HeadlessSynth only depend on its random_seed (and on the sequence of
@@ -232,9 +242,13 @@ class RandomSeedResetter {
 // must not be built (or load presets) concurrently in one process.
 class HeadlessSynth : private RandomSeedResetter, public SynthBase {
   public:
-    explicit HeadlessSynth(int random_seed = 0) : RandomSeedResetter(random_seed), SynthBase() { }
+    // fixed_phases (opt-in): the constants of fixed_phases.h replace the random draws (oscillators, sample start, note
+    // random, random LFOs), a render starts with settled parameters (longer pre-roll) and restarts the free phases.
+    explicit HeadlessSynth(int random_seed = 0, bool fixed_phases = false) :
+        RandomSeedResetter(random_seed, fixed_phases), SynthBase() { fixed_phase_renders_ = fixed_phases; }
 
     using RandomSeedResetter::getRandomSeed;
+    using RandomSeedResetter::getFixedPhases;
 
     virtual const CriticalSection& getCriticalSection() override {
       return critical_section_;

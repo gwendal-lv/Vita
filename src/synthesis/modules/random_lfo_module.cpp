@@ -23,6 +23,7 @@ namespace vital {
   RandomLfoModule::RandomLfoModule(const std::string& prefix, const Output* beats_per_second) :
       SynthModule(kNumInputs, 1), prefix_(prefix), beats_per_second_(beats_per_second) {
     lfo_ = new RandomLfo();
+    lfo_->setFixedIndex(prefix_.back() - '1');
     addProcessor(lfo_);
   }
 

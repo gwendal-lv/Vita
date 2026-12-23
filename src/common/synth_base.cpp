@@ -454,6 +454,18 @@ void SynthBase::setSampleRate(double sample_rate) {
   midi_manager_->setSampleRate(sample_rate);
 }
 
+int SynthBase::preRollSamples(int default_samples, int buffer_size) {
+  if (!fixed_phase_renders_)
+    return default_samples;
+  int num_buffers = (static_cast<int>(getSampleRate()) + buffer_size - 1) / buffer_size;
+  return std::max(default_samples, num_buffers * buffer_size);
+}
+
+void SynthBase::finishPreRoll() {
+  if (fixed_phase_renders_)
+    engine_->restartFreeModulation();
+}
+
 void SynthBase::renderAudioToFile(File file, std::vector<int> notes, float velocity, float note_dur, float render_dur, bool render_images) {
   static constexpr int kPreProcessSamples = 44100;
   static constexpr int kFadeSamples = 200;
@@ -474,13 +486,15 @@ void SynthBase::renderAudioToFile(File file, std::vector<int> notes, float veloc
   int kSampleRate = getSampleRate();
 
   double sample_time = 1.0 / kSampleRate;
-  double current_time = -kPreProcessSamples * sample_time;
+  const int pre_roll = preRollSamples(kPreProcessSamples, kBufferSize);
+  double current_time = -pre_roll * sample_time;
 
-  for (int samples = 0; samples < kPreProcessSamples; samples += kBufferSize) {
+  for (int samples = 0; samples < pre_roll; samples += kBufferSize) {
     engine_->correctToTime(current_time);
     current_time += kBufferSize * sample_time;
     engine_->process(kBufferSize);
   }
+  finishPreRoll();
 
   for (int note : notes)
     engine_->noteOn(note, velocity, 0, 0);
@@ -597,13 +611,15 @@ nb::ndarray<float, nb::shape<2, -1>, nb::numpy> SynthBase::renderAudioToNumpy(co
 
   // Preprocess modulation
   double sample_time = 1.0 / kSampleRate;
-  double current_time = -kPreProcessSamples * sample_time;
+  const int pre_roll = preRollSamples(kPreProcessSamples, kBufferSize);
+  double current_time = -pre_roll * sample_time;
 
-  for (int samples = 0; samples < kPreProcessSamples; samples += kBufferSize) {
+  for (int samples = 0; samples < pre_roll; samples += kBufferSize) {
     engine_->correctToTime(current_time);
     current_time += kBufferSize * sample_time;
     engine_->process(kBufferSize);
   }
+  finishPreRoll();
 
   engine_->noteOn(midi_note, velocity, 0, 0);
 
@@ -695,12 +711,14 @@ nb::ndarray<float, nb::shape<2, -1>, nb::numpy> SynthBase::renderNotesToNumpy(
 
   // Preprocess modulation/state
   double sample_time = 1.0 / kSampleRate;
-  double current_time = -kPreProcessSamples * sample_time;
-  for (int s = 0; s < kPreProcessSamples; s += kBufferSize) {
+  const int pre_roll = preRollSamples(kPreProcessSamples, kBufferSize);
+  double current_time = -pre_roll * sample_time;
+  for (int s = 0; s < pre_roll; s += kBufferSize) {
     engine_->correctToTime(current_time);
     current_time += kBufferSize * sample_time;
     engine_->process(kBufferSize);
   }
+  finishPreRoll();
 
   // Build MIDI event list
   std::vector<MidiEventNB> events;
@@ -720,7 +738,10 @@ nb::ndarray<float, nb::shape<2, -1>, nb::numpy> SynthBase::renderNotesToNumpy(
       events.push_back({off_sample, note, 0.5f, false});
     }
   }
-  std::sort(events.begin(), events.end());  // uses the "<" operator defined above
+  if (fixed_phase_renders_) // simultaneous notes keep the order of the arguments
+    std::stable_sort(events.begin(), events.end());
+  else
+    std::sort(events.begin(), events.end());  // uses the "<" operator defined above
 
   size_t total_frames = static_cast<size_t>(total_samples) * 2; // stereo
   auto* data = new float[total_frames](); // zero-initialized

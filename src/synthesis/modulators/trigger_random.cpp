@@ -16,18 +16,24 @@
 
 #include "trigger_random.h"
 
+#include "fixed_phases.h"
+
 #include <cstdlib>
 
 namespace vital {
 
-  TriggerRandom::TriggerRandom() : Processor(1, 1, true), value_(0.0f), random_generator_(0.0f, 1.0f) { }
+  TriggerRandom::TriggerRandom() : Processor(kNumInputs, 1, true), value_(0.0f), random_generator_(0.0f, 1.0f) { }
 
   void TriggerRandom::process(int num_samples) {
     poly_mask trigger_mask = getResetMask(kReset);
     if (trigger_mask.anyMask()) {
       for (int i = 0; i < poly_float::kSize; i += 2) {
         if ((poly_float(1.0f) & trigger_mask)[i]) {
-          mono_float rand_value = random_generator_.next();
+          mono_float rand_value;
+          if (random_generator_.fixed()) // the count is 1 for the first note
+            rand_value = fixed_phases::noteRandom(std::lround(input(kNoteCount)->source->trigger_value[i]) - 1);
+          else
+            rand_value = random_generator_.next();
           value_.set(i, rand_value);
           value_.set(i + 1, rand_value);
         }

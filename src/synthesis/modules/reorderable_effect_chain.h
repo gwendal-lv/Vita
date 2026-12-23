@@ -36,6 +36,9 @@ namespace vital {
 
       virtual void process(int num_samples) override;
       virtual void hardReset() override;
+      // Fixed phase mode: restarts what would otherwise run freely since the synth was built (reverb chorus phase, clock
+      // of the down-sampling distortion)
+      void restartFreeModulation();
       virtual void processWithInput(const poly_float* audio_in, int num_samples) override;
       virtual Processor* clone() const override { return new ReorderableEffectChain(*this); }
 

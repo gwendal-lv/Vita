@@ -4,6 +4,7 @@ from .vita import (
     get_modulation_sources,
     get_modulation_destinations,
     get_random_seed_counter,
+    get_fixed_phases,
     set_random_sources_enabled,
     get_random_sources_enabled,
 )
@@ -15,6 +16,7 @@ __ALL__ = [
     "get_modulation_sources",
     "get_modulation_destinations",
     "get_random_seed_counter",
+    "get_fixed_phases",
     "set_random_sources_enabled",
     "get_random_sources_enabled",
 ]

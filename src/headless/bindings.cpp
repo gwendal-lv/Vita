@@ -9,6 +9,7 @@
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/optional.h>
 
+#include "fixed_phases.h"
 #include "compressor.h"
 #include "processor_router.h"
 #include "random_lfo.h"
@@ -274,6 +275,47 @@ NB_MODULE(vita, m) {
           "range: oscillator and unison random phases 0, random LFOs flat, note random and sample start fixed. "
           "It changes the sound (an unrealistic 'no randomness' version of a preset); never use it for datasets.");
     m.def("get_random_sources_enabled", []() { return vital::utils::RandomGenerator::enabled_; });
+    m.def("get_fixed_phases", [](int num_cycles, int num_notes) {
+            using namespace vital::fixed_phases;
+            nb::list oscillators;
+            for (int osc = 0; osc < kNumOscTables; ++osc) {
+              nb::list pairs;
+              for (int i = 0; i < kNumPairs; ++i)
+                pairs.append(nb::make_tuple(kOscPhases[osc][i][0], kOscPhases[osc][i][1]));
+              oscillators.append(pairs);
+            }
+            nb::list random_lfos;
+            for (int lfo = 0; lfo < vital::kNumRandomLfos; ++lfo) {
+              nb::list channels;
+              for (int channel = 0; channel < 2; ++channel) {
+                nb::list values;
+                for (int k = 0; k < num_cycles; ++k)
+                  values.append(randomLfoValue(lfo, channel, k));
+                channels.append(values);
+              }
+              random_lfos.append(channels);
+            }
+            nb::list note_random;
+            for (int n = 0; n < num_notes; ++n)
+              note_random.append(noteRandom(n));
+            nb::list sample_start;
+            for (int pitch = 0; pitch < 128; ++pitch)
+              sample_start.append(sampleStart(pitch));
+            nb::dict result;
+            result["osc_phases"] = oscillators;
+            result["random_lfos"] = random_lfos;
+            result["note_random"] = note_random;
+            result["sample_start"] = sample_start;
+            return result;
+          }, nb::arg("num_cycles") = 32, nb::arg("num_notes") = 32,
+          "Constants of the fixed phase mode (Synth(fixed_phases=True)):\n"
+          "  osc_phases[osc][pair] = (left, right): start phase in cycles, times the random phase parameter. With an "
+          "odd number of voices, pair 0 takes the right value on both channels.\n"
+          "  random_lfos[lfo][channel][k]: values in [-1, 1) of the random LFOs, k = 0 and 1 at the note-on, then one "
+          "more at each cycle. Both channels use channel 0 when the LFO is not stereo. In sync mode, k is the cycle "
+          "number since time 0.\n"
+          "  note_random[n]: 'random' modulation source of the n-th note of the synth, in [0, 1).\n"
+          "  sample_start[midi pitch]: start of the sample with random phase, fraction of its length.");
     m.def("get_random_seed_counter", []() { return vital::utils::RandomGenerator::next_seed_; },
           "Returns the current value of the process-wide counter used to seed Vital's random "
           "generators (for tests and debugging). Each new Synth resets it to its random_seed.");
@@ -559,23 +601,32 @@ NB_MODULE(vita, m) {
     
     // Expose the SynthBase class, specifying ProcessorRouter as its base
     nb::class_<HeadlessSynth>(m, "Synth")
-        .def(nb::init<int>(), nb::arg("random_seed") = 0,
+        .def(nb::init<int, bool>(), nb::arg("random_seed") = 0, nb::arg("fixed_phases") = false,
              "Create a synth. Its random generators (oscillator random phases, random LFOs, "
              "noise...) are seeded from random_seed, so that two synths created with the same "
-             "random_seed render the same audio, whatever was created before in the process.")
+             "random_seed render the same audio, whatever was created before in the process.\n"
+             "fixed_phases (opt-in, default False): no random draw at all. The oscillators start from a "
+             "fixed table of spread phases (see vita.get_fixed_phases), the random LFOs play the same "
+             "sequence for every note, note random follows a fixed sequence over the notes, and the start "
+             "of the sample with random phase depends on the pitch. Renders also start with settled "
+             "parameters (1 s of silent pre-roll) and with the reverb chorus at phase 0. The seed then "
+             "only changes the default white-noise sample.")
+        .def_prop_ro("fixed_phases", [](const HeadlessSynth &synth) { return synth.getFixedPhases(); },
+                     "Whether this synth uses the fixed phase mode.")
         .def_prop_ro("random_seed", [](const HeadlessSynth &synth) { return synth.getRandomSeed(); },
                      "The random_seed this synth was created with.")
-        .def("reset", [](HeadlessSynth &synth, std::optional<int> random_seed) {
+        .def("reset", [](HeadlessSynth &synth, std::optional<int> random_seed, std::optional<bool> fixed_phases) {
                // Rebuilt in place, as __setstate__ does: the Python object stays the same, its state is
                // that of a newly constructed synth (init preset), with the same sample rate
                int seed = random_seed.has_value() ? random_seed.value() : synth.getRandomSeed();
+               bool fixed = fixed_phases.has_value() ? fixed_phases.value() : synth.getFixedPhases();
                int sample_rate = synth.getSampleRate();
                synth.~HeadlessSynth();
-               new (&synth) HeadlessSynth(seed);
+               new (&synth) HeadlessSynth(seed, fixed);
                synth.setSampleRate(sample_rate);
-             }, nb::arg("random_seed") = nb::none(),
-             "Opt-in reproducible renders: rebuilds this synth in place as a new Synth(random_seed) "
-             "(default: its current random_seed), keeping the sample rate. Everything left by earlier "
+             }, nb::arg("random_seed") = nb::none(), nb::arg("fixed_phases") = nb::none(),
+             "Opt-in reproducible renders: rebuilds this synth in place as a new Synth(random_seed, fixed_phases) "
+             "(default: its current values), keeping the sample rate. Everything left by earlier "
              "renders (random draws, voice order, effect tails, LFO and oscillator states) is discarded; "
              "the init preset is loaded, so load the preset (and set the tempo) after it.\n"
              "Call reset() before loading the preset of each render: a render then only depends on the "
@@ -583,7 +634,16 @@ NB_MODULE(vita, m) {
              "Never called by default. Costs about the construction of a synth (~0.15 s).")
 
         .def("__getstate__", [](HeadlessSynth &synth) {
-               return std::make_tuple(synth.pyToJson(), synth.getRandomSeed());
+               nb::object state;
+               if (synth.getFixedPhases())
+                 state = nb::cast(std::make_tuple(synth.pyToJson(), synth.getRandomSeed(), true));
+               else
+                 state = nb::cast(std::make_tuple(synth.pyToJson(), synth.getRandomSeed()));
+               return state;
+        })
+        .def("__setstate__", [](HeadlessSynth &synth, const std::tuple<std::string, int, bool> &state) {
+             new (&synth) HeadlessSynth(std::get<1>(state), std::get<2>(state));
+             synth.loadFromString(std::get<0>(state));
         })
         .def("__setstate__", [](HeadlessSynth &synth, const std::tuple<std::string, int> &state) {
              new (&synth) HeadlessSynth(std::get<1>(state));

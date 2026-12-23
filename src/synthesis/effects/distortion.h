@@ -82,6 +82,12 @@ namespace vital {
       static poly_float getDrivenValue(int type, poly_float value, poly_float drive);
 
       Distortion();
+
+      // Clock of the down-sampling type, which runs freely
+      void restartFreeModulation() {
+        current_samples_ = 0.0f;
+        last_distorted_value_ = 0.0f;
+      }
       virtual ~Distortion() { }
 
       virtual Processor* clone() const override {

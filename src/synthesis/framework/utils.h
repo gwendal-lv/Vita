@@ -51,11 +51,19 @@ namespace vital {
         // (random phases 0, random LFOs and triggers frozen), to hear how much of a preset is random.
         static bool enabled_;
           
-        RandomGenerator(mono_float min, mono_float max) : engine_(next_seed_++), distribution_(min, max) { }
+        // Value of fixed() for the next generators built: set by HeadlessSynth before it builds its processors
+        static bool next_fixed_;
+
+        RandomGenerator(mono_float min, mono_float max) :
+            engine_(next_seed_++), distribution_(min, max), fixed_(next_fixed_) { }
         // Explicit seed: doesn't take (nor advance) a value from the process-wide next_seed_ counter.
-        RandomGenerator(mono_float min, mono_float max, int seed) : engine_(seed), distribution_(min, max) { }
+        RandomGenerator(mono_float min, mono_float max, int seed) : engine_(seed), distribution_(min, max), fixed_(false) { }
         RandomGenerator(const RandomGenerator& other) :
-            engine_(next_seed_++), distribution_(other.distribution_.min(), other.distribution_.max()) { }
+            engine_(next_seed_++), distribution_(other.distribution_.min(), other.distribution_.max()),
+            fixed_(other.fixed_) { }
+
+        // Opt-in fixed phase mode of the synth: its owner uses the constants of fixed_phases.h instead of draws
+        force_inline bool fixed() const { return fixed_; }
 
         force_inline mono_float next() {
           if (!enabled_)
@@ -101,6 +109,7 @@ namespace vital {
       private:
         std::mt19937 engine_;
         std::uniform_real_distribution<mono_float> distribution_;
+        bool fixed_;
 
         JUCE_LEAK_DETECTOR(RandomGenerator)
     };

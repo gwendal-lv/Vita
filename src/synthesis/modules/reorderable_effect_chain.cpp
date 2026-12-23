@@ -80,6 +80,11 @@ namespace vital {
     last_order_ = utils::encodeOrderToFloat(effect_order_, constants::kNumEffects);
   }
 
+  void ReorderableEffectChain::restartFreeModulation() {
+    static_cast<ReverbModule*>(effects_[constants::kReverb])->restartFreeModulation();
+    static_cast<DistortionModule*>(effects_[constants::kDistortion])->restartFreeModulation();
+  }
+
   SynthModule* ReorderableEffectChain::createEffectModule(int index) {
     switch(index) {
       case constants::kChorus:

@@ -56,6 +56,10 @@ namespace vital {
     SynthModule::init();
   }
 
+  void DistortionModule::restartFreeModulation() {
+    distortion_->restartFreeModulation();
+  }
+
   void DistortionModule::setSampleRate(int sample_rate) {
     SynthModule::setSampleRate(sample_rate);
     distortion_->setSampleRate(sample_rate);

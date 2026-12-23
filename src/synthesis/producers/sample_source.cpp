@@ -15,6 +15,8 @@
  */
 
 #include "sample_source.h"
+
+#include "fixed_phases.h"
 #include "futils.h"
 #include "synth_constants.h"
 
@@ -402,8 +404,15 @@ namespace vital {
     
     poly_float reset_value = -reset_offset;
     if (input(kRandomPhase)->at(0)[0]) {
-      reset_value = random_generator_.next() * audio_length;
-      reset_value = utils::maskLoad(reset_value, random_generator_.next() * audio_length, constants::kFirstMask);
+      if (random_generator_.fixed()) {
+        poly_float midi = input(kMidi)->at(0);
+        for (int i = 0; i < poly_float::kSize; ++i)
+          reset_value.set(i, fixed_phases::sampleStart(midi[i]) * audio_length);
+      }
+      else {
+        reset_value = random_generator_.next() * audio_length;
+        reset_value = utils::maskLoad(reset_value, random_generator_.next() * audio_length, constants::kFirstMask);
+      }
       reset_value -= reset_offset;
     }
     

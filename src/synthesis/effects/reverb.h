@@ -78,6 +78,7 @@ namespace vital {
       void setOversampleAmount(int oversample_amount) override;
       void setupBuffersForSampleRate(int sample_rate);
       void hardReset() override;
+      void restartFreeModulation() { chorus_phase_ = 0.0f; }
 
       force_inline poly_float readFeedback(const mono_float* const* lookups, poly_float offset) {
         poly_float write_offset = poly_float(write_index_) - offset;

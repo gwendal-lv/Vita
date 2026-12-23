@@ -16,6 +16,7 @@
 
 #include "oscillator_module.h"
 
+#include "fixed_phases.h"
 #include "synth_oscillator.h"
 #include "wavetable.h"
 
@@ -29,6 +30,8 @@ namespace vital {
 
   void OscillatorModule::init() {
     oscillator_ = new SynthOscillator(wavetable_.get());
+    int number = prefix_.back() - '0';
+    oscillator_->setFixedPhaseIndex(std::max(0, number - 1) % fixed_phases::kNumOscTables);
 
     createBaseControl(prefix_ + "_view_2d");
     on_ = createBaseControl(prefix_ + "_on");

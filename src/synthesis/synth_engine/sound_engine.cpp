@@ -263,6 +263,10 @@ namespace vital {
     effect_chain_->correctToTime(seconds);
   }
 
+  void SoundEngine::restartFreeModulation() {
+    effect_chain_->restartFreeModulation();
+  }
+
   void SoundEngine::allSoundsOff() {
     voice_handler_->allSoundsOff();
     effect_chain_->hardReset();

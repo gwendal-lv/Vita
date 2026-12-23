@@ -30,6 +30,7 @@ namespace vital {
       virtual ~DistortionModule();
 
       virtual void init() override;
+      void restartFreeModulation();
       virtual void setSampleRate(int sample_rate) override;
       virtual void processWithInput(const poly_float* audio_in, int num_samples) override;
       virtual Processor* clone() const override { return new DistortionModule(*this); }

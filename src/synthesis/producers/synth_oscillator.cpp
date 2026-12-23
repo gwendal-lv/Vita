@@ -16,6 +16,8 @@
 
 #include "synth_oscillator.h"
 
+#include "fixed_phases.h"
+
 #include "fourier_transform.h"
 #include "futils.h"
 #include "matrix.h"
@@ -531,7 +533,7 @@ namespace vital {
   }
 
   SynthOscillator::SynthOscillator(Wavetable* wavetable) :
-      Processor(kNumInputs, kNumOutputs), random_generator_(-1.0f, 1.0f),
+      Processor(kNumInputs, kNumOutputs), random_generator_(-1.0f, 1.0f), fixed_phase_index_(0),
       transpose_quantize_(0), last_quantized_transpose_(0.0f), last_quantize_ratio_(1.0f),
       unison_(1), active_oscillators_(2), wavetable_(wavetable), wavetable_version_(wavetable->getVersion()),
       first_mod_oscillator_(nullptr), second_mod_oscillator_(nullptr), sample_(nullptr),
@@ -580,8 +582,16 @@ namespace vital {
     for (int v = 0; v < kNumVoicesPerProcess; ++v) {
       if (reset_mask[v * 2]) {
         for (int i = 0; i < kNumPolyPhase; ++i) {
-          uint32_t random_phase_left = random_generator_.next() * random_amount[2 * v] * INT_MAX;
-          uint32_t random_phase_right = random_generator_.next() * random_amount[2 * v + 1] * INT_MAX;
+          uint32_t random_phase_left, random_phase_right;
+          if (random_generator_.fixed()) {
+            const mono_float* fixed = fixed_phases::kOscPhases[fixed_phase_index_][i];
+            random_phase_left = static_cast<int32_t>(2.0f * fixed[0] * random_amount[2 * v] * INT_MAX);
+            random_phase_right = static_cast<int32_t>(2.0f * fixed[1] * random_amount[2 * v + 1] * INT_MAX);
+          }
+          else {
+            random_phase_left = random_generator_.next() * random_amount[2 * v] * INT_MAX;
+            random_phase_right = random_generator_.next() * random_amount[2 * v + 1] * INT_MAX;
+          }
           phases_[i].set(2 * v, random_phase_left);
           phases_[i].set(2 * v + 1, random_phase_right);
 

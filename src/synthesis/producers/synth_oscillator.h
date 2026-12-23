@@ -221,6 +221,8 @@ namespace vital {
       void setFirstOscillatorOutput(Output* oscillator) { first_mod_oscillator_ = oscillator; }
       void setSecondOscillatorOutput(Output* oscillator) { second_mod_oscillator_ = oscillator; }
       void setSampleOutput(Output* sample) { sample_ = sample; }
+      // 0 to 2: row of the table of start phases in fixed phase mode
+      void setFixedPhaseIndex(int index) { fixed_phase_index_ = index; }
 
       virtual void setOversampleAmount(int oversample) override {
         Processor::setOversampleAmount(oversample);
@@ -299,6 +301,7 @@ namespace vital {
       poly_float last_distortion_values_[kNumPolyPhase];
       VoiceBlock voice_block_;
       utils::RandomGenerator random_generator_;
+      int fixed_phase_index_;
 
       int transpose_quantize_;
       poly_float last_quantized_transpose_;

@@ -58,6 +58,7 @@ namespace vital {
       void setTuning(const Tuning* tuning);
 
       void allSoundsOff() override;
+      void restartFreeModulation(); // Fixed phase mode, called at the start of each render
       void allNotesOff(int sample) override;
       void allNotesOff(int sample, int channel) override;
       void allNotesOffRange(int sample, int from_channel, int to_channel);

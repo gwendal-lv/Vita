@@ -30,6 +30,7 @@ namespace vital {
 
       void init() override;
       void hardReset() override;
+      void restartFreeModulation();
       void enable(bool enable) override;
 
       void setSampleRate(int sample_rate) override;
